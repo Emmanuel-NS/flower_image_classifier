@@ -1,0 +1,6 @@
+# Extra local tooling (not required on Streamlit Cloud)
+-r requirements.txt
+locust==2.31.8
+jupyter==1.1.1
+nbformat==5.10.4
+huggingface_hub

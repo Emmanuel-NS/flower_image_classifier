@@ -92,7 +92,11 @@ python -m venv .venv
 source .venv/bin/activate
 
 pip install -r requirements.txt
+# Optional local extras (Locust, Jupyter):
+# pip install -r requirements-dev.txt
 ```
+
+> **Streamlit Community Cloud:** set Python to **3.11** (repo includes `.python-version` / `runtime.txt`). Main file: `spaces/app.py`.
 
 ### 2. Prepare data & train model
 
