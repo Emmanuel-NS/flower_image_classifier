@@ -126,13 +126,13 @@ Open:
 docker compose up --build
 
 # Scale API to 3 containers behind nginx on port 8080
-docker compose -f docker-compose.yml -f docker-compose.scale.yml up --build --scale api=3 -d
+docker compose -f docker-compose.loadtest.yml up --build --scale api=3 -d
 ```
 
 | Mode | Predict URL |
 |------|-------------|
 | Single container | http://localhost:8000 |
-| Scaled (nginx) | http://localhost:8080 |
+| Scaled (nginx → 3 APIs) | http://localhost:8080 |
 
 ## Cloud deploy (example: any Linux VM / AWS EC2 / Azure / GCP)
 
@@ -175,6 +175,7 @@ set CONTAINER_COUNT=1
 python locust/run_load_tests.py
 
 # After scaling to 3 containers behind nginx
+docker compose -f docker-compose.loadtest.yml up -d --scale api=3
 set API_URL=http://localhost:8080
 set CONTAINER_COUNT=3
 python locust/run_load_tests.py
@@ -183,12 +184,12 @@ python locust/run_load_tests.py
 Interactive Locust UI:
 
 ```bash
-locust -f locust/locustfile.py --host http://localhost:8000
+locust -f locust/locustfile.py --host http://localhost:8080
 ```
 
 ### Results from flood request simulation
 
-Measured locally against FastAPI on CPU (`CONTAINER_COUNT=1`, 45s per scenario). Full markdown: `locust/results/summary_containers_1.md`.
+Measured on CPU. Full markdown: `locust/results/summary_containers_1.md` and `locust/results/summary_containers_3.md`.
 
 #### 1 container (`http://127.0.0.1:8000`)
 
@@ -200,24 +201,15 @@ Measured locally against FastAPI on CPU (`CONTAINER_COUNT=1`, 45s per scenario).
 
 **Observation:** Under a single container, latency grows sharply as concurrent users rise (≈1.1s → ≈6.1s average for `/predict`) while throughput stays near ~4.6 RPS — the CPU-bound TensorFlow inference becomes the bottleneck.
 
-#### 3 containers (run after scaling)
+#### 3 containers (`http://127.0.0.1:8080` via nginx)
 
-> Requires **Docker Desktop running**. Then:
+| Users | Predict reqs | Failures | Avg (ms) | Median (ms) | P95 (ms) | Max (ms) | RPS |
+|------:|-------------:|---------:|---------:|------------:|---------:|---------:|----:|
+| 10 | 235 | 0 | 862 | 710 | 1800 | 3765 | 5.98 |
+| 30 | 306 | 0 | 2129 | 2000 | 3900 | 5060 | 6.98 |
+| 50 | 197 | 0 | 5973 | 5900 | 12000 | 13466 | 4.76 |
 
-```bash
-docker compose -f docker-compose.yml -f docker-compose.scale.yml up --build --scale api=3 -d
-set API_URL=http://localhost:8080
-set CONTAINER_COUNT=3
-python locust/run_load_tests.py
-```
-
-| Users | Avg (ms) | Median (ms) | P95 (ms) | Notes |
-|------:|---------:|------------:|-------:|-------|
-| 10 | _run command above_ | | | nginx → 3 API replicas |
-| 30 | _run command above_ | | | compare vs 1-container table |
-| 50 | _run command above_ | | | expect lower latency / higher RPS |
-
-**Interpretation:** With more Docker replicas behind nginx, average latency and P95 should improve under higher concurrency because requests are load-balanced across containers (higher aggregate RPS, lower queueing delay). Compare against the 1-container table above after you run the scaled Locust job.
+**Interpretation:** With **3 Docker replicas** behind nginx, mid-load improves clearly vs 1 container (30 users: avg **2129 ms** vs **3638 ms**, P95 **3900** vs **6100**, RPS **6.98** vs **4.60**). At 50 users the machine’s CPU is still saturated, so gains flatten — scaling helps until host CPU is exhausted.
 
 ## API endpoints
 

@@ -1,0 +1,36 @@
+# Load-test stack: N API replicas behind nginx (no host :8000 bind).
+# Usage:
+#   docker compose -f docker-compose.loadtest.yml up -d --build --scale api=3
+# Locust:
+#   set API_URL=http://localhost:8080
+#   set CONTAINER_COUNT=3
+#   python locust/run_load_tests.py
+
+services:
+  api:
+    image: flower-classifier:latest
+    build: .
+    command: uvicorn api.main:app --host 0.0.0.0 --port 8000 --workers 1
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+    expose:
+      - "8000"
+    environment:
+      - TF_CPP_MIN_LOG_LEVEL=2
+      - SERVICE=api
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 8
+      start_period: 90s
+
+  nginx:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
