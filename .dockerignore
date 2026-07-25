@@ -1,0 +1,17 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.git/
+.cursor/
+.ipynb_checkpoints/
+*.md
+locust/results/
+data/mlops.db
+data/uploads/
+data/retrain/
+**/.gitkeep
+notebook/
+scripts/start_local.*
+.env
+*.log
