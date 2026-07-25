@@ -96,7 +96,9 @@ pip install -r requirements.txt
 # pip install -r requirements-dev.txt
 ```
 
-> **Streamlit Community Cloud:** set Python to **3.11** (repo includes `.python-version` / `runtime.txt`). Main file: `spaces/app.py`.
+> **Streamlit Community Cloud:** `.python-version` / `runtime.txt` are **ignored**.  
+> You **must** set Python in the UI: **Delete the app → Redeploy → Advanced settings → Python 3.11** → Deploy.  
+> Main file: `spaces/app.py`. Do **not** add a `packages.txt` (breaks apt on Cloud).
 
 ### 2. Prepare data & train model
 
