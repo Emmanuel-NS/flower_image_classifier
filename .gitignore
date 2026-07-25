@@ -1,0 +1,48 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual envs
+.venv/
+venv/
+env/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Local env / secrets / credentials
+.env
+.env.*
+*.pem
+*.key
+credentials.json
+secrets.json
+*.log
+.cursor/
+
+# Large raw download cache (prepared train/test are kept)
+data/flower_photos/
+**/flower_photos_extracted/
+
+# Locust raw CSVs can be regenerated; keep markdown summaries if desired
+locust/results/*_stats.csv
+locust/results/*_stats_history.csv
+locust/results/*_failures.csv
+locust/results/*_exceptions.csv
+
+# SQLite runtime DB (regenerated)
+data/mlops.db
+
+# Retrain uploads (optional to exclude large student uploads)
+# data/retrain/**
+# data/uploads/**
