@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -87,6 +87,18 @@ def on_startup() -> None:
         for c in CLASS_NAMES:
             (RETRAIN_DIR / c).mkdir(parents=True, exist_ok=True)
             (UPLOAD_DIR / c).mkdir(parents=True, exist_ok=True)
+    # Warm the model in a background thread so first /predict is faster
+    # and startup does not block health checks.
+    def _warm():
+        try:
+            if DEFAULT_MODEL_PATH.exists():
+                from prediction import get_model
+
+                get_model(DEFAULT_MODEL_PATH, force_reload=True)
+        except Exception:
+            pass
+
+    threading.Thread(target=_warm, daemon=True).start()
 
 
 @app.get("/")
@@ -257,13 +269,11 @@ def _run_retrain(run_id: int, epochs: int) -> None:
 
 
 @app.post("/retrain")
-def trigger_retrain(
-    background_tasks: BackgroundTasks,
-    epochs: int = 3,
-):
+def trigger_retrain(epochs: int = 3):
     """
     Trigger model retraining using original train data + uploaded retrain images.
     Uses the existing saved model as a pretrained starting point.
+    Runs in a daemon thread so the API stays responsive for health/predict.
     """
     if epochs < 1 or epochs > 25:
         raise HTTPException(status_code=400, detail="epochs must be between 1 and 25")
@@ -277,7 +287,7 @@ def trigger_retrain(
         raise HTTPException(status_code=400, detail="No data available for retraining.")
 
     run_id = create_training_run(trigger="api_button")
-    background_tasks.add_task(_run_retrain, run_id, epochs)
+    threading.Thread(target=_run_retrain, args=(run_id, epochs), daemon=True).start()
     return {
         "status": "started",
         "run_id": run_id,

@@ -14,12 +14,13 @@ End-to-end **image classification** MLOps project: offline training, FastAPI ser
 
 | Service | URL |
 |--------|-----|
-| Streamlit UI | https://fine-eyes-grab.loca.lt |
-| FastAPI / Docs | http://127.0.0.1:8000/docs (local) / public API tunnel when running |
-| Health | http://127.0.0.1:8000/health |
+| Streamlit UI (public) | https://quick-wanted-quick-cosmetic.trycloudflare.com |
+| Streamlit UI (local) | http://localhost:8501 |
+| FastAPI / Docs | http://localhost:8000/docs |
+| Health | http://localhost:8000/health |
 | GitHub | https://github.com/Emmanuel-NS/flower_image_classifier |
 
-> **Note:** Hugging Face free tier now requires **PRO** for Docker/Gradio Spaces, so this demo is published via a public tunnel to the running app. Keep the local API (`:8000`) + UI (`:8501`) + tunnel process running while graders use the link. First visit to `loca.lt` may show a click-through page — click **Continue**.
+> **Note:** Public demo uses a Cloudflare tunnel to the app running on this machine. Keep API (`:8000`), UI (`:8501`), and the tunnel process running while graders use the link. Prefer the Cloudflare URL over `loca.lt` (less click-through / refresh issues).
 
 ## Project description
 

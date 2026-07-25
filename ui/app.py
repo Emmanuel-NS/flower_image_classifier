@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import io
 import os
+import sys
+import time
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -38,7 +39,8 @@ FEATURE_STORIES = {
 }
 
 
-def api_get(path: str, timeout: int = 30):
+def api_get(path: str, timeout: float = 3.0):
+    """Short default timeout so a busy/retraining API cannot freeze the UI."""
     try:
         r = requests.get(f"{API_URL}{path}", timeout=timeout)
         r.raise_for_status()
@@ -49,7 +51,7 @@ def api_get(path: str, timeout: int = 30):
 
 def api_post(path: str, **kwargs):
     try:
-        r = requests.post(f"{API_URL}{path}", timeout=kwargs.pop("timeout", 120), **kwargs)
+        r = requests.post(f"{API_URL}{path}", timeout=kwargs.pop("timeout", 60), **kwargs)
         if r.status_code >= 400:
             return None, r.text
         return r.json(), None
@@ -60,15 +62,33 @@ def api_post(path: str, **kwargs):
 def sidebar_status():
     st.sidebar.title("Flower Classifier")
     st.sidebar.caption(f"API: `{API_URL}`")
-    health, err = api_get("/health")
-    uptime, _ = api_get("/uptime")
+    st.sidebar.caption("Prefer http://localhost:8501 (faster than tunnel)")
+
+    # Cache sidebar probes briefly so navigation does not wait on the API every click
+    now = time.time()
+    cached = st.session_state.get("_sidebar_status")
+    if cached and now - cached["ts"] < 8:
+        health, uptime, err = cached["health"], cached["uptime"], cached["err"]
+    else:
+        health, err = api_get("/health", timeout=1.5)
+        uptime, _ = api_get("/uptime", timeout=1.5) if not err else (None, None)
+        st.session_state["_sidebar_status"] = {
+            "ts": now,
+            "health": health,
+            "uptime": uptime,
+            "err": err,
+        }
+
     if err:
-        st.sidebar.error(f"API offline: {err}")
+        st.sidebar.warning("API busy or offline (UI still works for navigation)")
+        st.sidebar.caption(str(err)[:120])
+        if st.sidebar.button("Retry API status"):
+            st.session_state.pop("_sidebar_status", None)
+            st.rerun()
     else:
         st.sidebar.success(f"Status: {health.get('status', 'unknown')}")
         if uptime:
             st.sidebar.info(f"Uptime: {uptime.get('uptime_human', 'n/a')}")
-            st.sidebar.write(f"Seconds: {uptime.get('uptime_seconds')}")
         st.sidebar.write(f"Model present: {health.get('model_loaded')}")
 
 
@@ -87,11 +107,13 @@ def page_predict():
         st.image(image, caption="Input image", use_column_width=True)
 
     if st.button("Predict", type="primary"):
-        files = {"file": (uploaded.name, uploaded.getvalue(), uploaded.type or "image/jpeg")}
-        result, err = api_post("/predict", files=files, timeout=60)
+        with st.spinner("Running prediction..."):
+            files = {"file": (uploaded.name, uploaded.getvalue(), uploaded.type or "image/jpeg")}
+            result, err = api_post("/predict", files=files, timeout=90)
         with col2:
             if err:
                 st.error(err)
+                st.caption("If retraining is running, wait for it to finish, then try again.")
             else:
                 st.subheader(result["predicted_class"].title())
                 st.metric("Confidence", f"{result['confidence'] * 100:.2f}%")
@@ -104,16 +126,18 @@ def page_predict():
                 plt.close(fig)
 
 
-def _mean_rgb_and_brightness(root: Path):
+@st.cache_data(show_spinner=False, ttl=300)
+def _mean_rgb_and_brightness(root: str, per_class: int = 12):
     """Compute simple visual features from on-disk images for storytelling charts."""
     import numpy as np
 
+    root_path = Path(root)
     rows = []
     for cls in CLASS_NAMES:
-        folder = root / cls
+        folder = root_path / cls
         if not folder.exists():
             continue
-        files = list(folder.glob("*"))[:40]
+        files = list(folder.glob("*"))[:per_class]
         for fp in files:
             try:
                 arr = np.asarray(Image.open(fp).convert("RGB").resize((64, 64)), dtype=np.float32)
@@ -138,10 +162,14 @@ def page_visualizations():
         "Each chart answers a concrete question about class balance and visual appearance."
     )
 
-    stats, err = api_get("/dataset/stats")
+    stats, err = api_get("/dataset/stats", timeout=2.0)
     if err:
-        st.error(err)
-        return
+        # Local folder counts so charts still render if API is busy
+        sys.path.insert(0, str(PROJECT_ROOT / "src"))
+        from preprocessing import class_distribution as local_counts
+
+        st.warning(f"API busy — using local data counts. ({err[:80]})")
+        stats = {"train": local_counts(PROJECT_ROOT / "data" / "train")}
 
     # Feature 1 — class frequency
     st.subheader("1. Class frequency")
@@ -160,9 +188,10 @@ def page_visualizations():
         f"Largest class count = {train_df['count'].max()}, smallest = {train_df['count'].min()}."
     )
 
-    # Feature 2 & 3 from pixel statistics
+    # Feature 2 & 3 from pixel statistics (cached)
     train_root = PROJECT_ROOT / "data" / "train"
-    feat_df = _mean_rgb_and_brightness(train_root)
+    with st.spinner("Loading chart features..."):
+        feat_df = _mean_rgb_and_brightness(str(train_root), per_class=12)
     if feat_df.empty:
         st.warning("No training images found on disk for RGB/brightness charts.")
         return
@@ -257,16 +286,18 @@ def page_upload_retrain():
         )
 
     st.divider()
-    epochs = st.slider("Retrain epochs", min_value=1, max_value=10, value=3)
+    epochs = st.slider("Retrain epochs", min_value=1, max_value=5, value=2)
     if st.button("Trigger Retraining", type="primary"):
-        result, err = api_post("/retrain", params={"epochs": epochs}, timeout=30)
+        result, err = api_post("/retrain", params={"epochs": epochs}, timeout=10)
         if err:
             st.error(err)
         else:
             st.success(result.get("message", "Retraining started."))
+            st.info("UI stays usable while training runs. Refresh status below in a bit.")
             st.json(result)
+            st.session_state.pop("_sidebar_status", None)
 
-    status, s_err = api_get("/retrain/status")
+    status, s_err = api_get("/retrain/status", timeout=2.0)
     if not s_err:
         st.subheader("Retrain status")
         st.write(f"Running: {status.get('running')}")
