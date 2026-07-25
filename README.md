@@ -14,7 +14,7 @@ End-to-end **image classification** MLOps project: offline training, FastAPI ser
 
 | Service | URL |
 |--------|-----|
-| Streamlit UI (public) | https://quick-wanted-quick-cosmetic.trycloudflare.com |
+| Streamlit UI (public) | https://heart-zero-armor-pound.trycloudflare.com |
 | Streamlit UI (local) | http://localhost:8501 |
 | FastAPI / Docs | http://localhost:8000/docs |
 | Health | http://localhost:8000/health |
