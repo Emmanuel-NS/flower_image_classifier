@@ -89,9 +89,13 @@ def infer_label_from_path(path: Path, class_names: Sequence[str] = CLASS_NAMES) 
 def load_labeled_dataset(
     root: str | Path,
     class_names: Sequence[str] = CLASS_NAMES,
+    max_per_class: Optional[int] = None,
 ) -> Tuple[np.ndarray, np.ndarray, List[str]]:
     """
     Load images from class subfolders: root/class_name/*.jpg
+
+    Args:
+        max_per_class: optional cap per class (keeps cloud retrain memory-safe)
 
     Returns:
         X: (N, H, W, 3) float32
@@ -107,7 +111,10 @@ def load_labeled_dataset(
         class_dir = root / class_name
         if not class_dir.exists():
             continue
-        for img_path in list_images(class_dir, recursive=True):
+        files = list_images(class_dir, recursive=True)
+        if max_per_class is not None:
+            files = files[: max(0, int(max_per_class))]
+        for img_path in files:
             try:
                 arr = normalize_image(load_image(img_path))
                 images.append(arr)

@@ -185,6 +185,10 @@ def page_visualizations():
 
 def page_upload_retrain():
     st.header("Upload Data & Trigger Retraining")
+    st.info(
+        "Cloud-safe retrain: uses your uploads + a small sample of training images "
+        "(not the full dataset) so Streamlit Cloud does not run out of memory."
+    )
     ensure_dirs()
     label = st.selectbox("Class label for uploaded images", CLASS_NAMES)
     files = st.file_uploader(
@@ -194,11 +198,18 @@ def page_upload_retrain():
     )
     if st.button("Upload for retraining") and files:
         saved = 0
+        errors = []
         for f in files:
-            dest = RETRAIN_DIR / label / f"{int(time.time() * 1000)}_{f.name}"
-            save_uploaded_image(f.getvalue(), dest)
-            saved += 1
-        st.success(f"Saved {saved} image(s) for class `{label}`.")
+            try:
+                dest = RETRAIN_DIR / label / f"{int(time.time() * 1000)}_{f.name}"
+                save_uploaded_image(f.getvalue(), dest)
+                saved += 1
+            except Exception as exc:
+                errors.append(f"{f.name}: {exc}")
+        if saved:
+            st.success(f"Saved {saved} image(s) for class `{label}`.")
+        if errors:
+            st.warning("Some files failed:\n" + "\n".join(errors[:5]))
 
     retrain_counts = class_distribution(RETRAIN_DIR)
     st.subheader("Uploaded retrain counts")
@@ -207,26 +218,51 @@ def page_upload_retrain():
         use_container_width=True,
     )
 
-    epochs = st.slider("Retrain epochs", 1, 5, 2)
+    epochs = st.slider("Retrain epochs", 1, 2, 1)
     if st.button("Trigger Retraining", type="primary"):
-        with st.spinner("Retraining (this can take several minutes on CPU)..."):
+        if sum(retrain_counts.values()) == 0:
+            st.warning("Upload at least one image before retraining.")
+            return
+        with st.spinner("Retraining (memory-safe mode, ~1–3 minutes)..."):
             try:
+                # Small caps keep Streamlit Cloud under RAM limits
                 metrics = retrain_from_directories(
                     data_dirs=[TRAIN_DIR, RETRAIN_DIR],
                     output_path=MODEL_PATH,
                     epochs=epochs,
+                    batch_size=4,
                     use_existing_as_pretrained=True,
+                    max_per_class=12,
                 )
                 invalidate_model_cache()
                 st.success("Retraining finished.")
                 st.json(
                     {
                         k: metrics.get(k)
-                        for k in ["accuracy", "loss", "precision", "recall", "f1_score", "n_train"]
+                        for k in [
+                            "accuracy",
+                            "loss",
+                            "precision",
+                            "recall",
+                            "f1_score",
+                            "n_train",
+                            "max_per_class",
+                        ]
                     }
                 )
+                st.caption(
+                    "Retrain continued from the existing pretrained .h5 checkpoint "
+                    "using uploaded images + a capped training sample."
+                )
             except Exception as exc:
-                st.error(f"Retrain failed: {exc}")
+                st.error(
+                    "Retrain failed (often due to Cloud memory limits). "
+                    f"Details: {exc}"
+                )
+                st.info(
+                    "Demo tip: show Upload success + this message, then retrain locally "
+                    "with `python scripts/retrain.py` if Cloud keeps failing."
+                )
 
 
 def page_uptime():

@@ -256,18 +256,21 @@ def retrain_from_directories(
     epochs: int = 5,
     batch_size: int = 16,
     use_existing_as_pretrained: bool = True,
+    max_per_class: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     Retrain using one or more dataset roots (existing train data + uploads).
 
     Images are expected under <root>/<class_name>/*.jpg
+
+    Set max_per_class (e.g. 15-25) on memory-limited hosts like Streamlit Cloud.
     """
-    # Merge into a temporary combined view by collecting all valid roots
-    # and training on the concatenation via a combined folder list.
+    import gc
+
     arrays = []
     labels = []
     for d in data_dirs:
-        X, y, _ = load_labeled_dataset(d)
+        X, y, _ = load_labeled_dataset(d, max_per_class=max_per_class)
         if len(X):
             arrays.append(X)
             labels.append(y)
@@ -278,16 +281,23 @@ def retrain_from_directories(
     X = np.concatenate(arrays, axis=0)
     y = np.concatenate(labels, axis=0)
 
-    # Persist a combined snapshot under data/retrain/_combined for transparency
-    # Training uses in-memory arrays; we still wrap via a temp-like fit path.
     set_seeds()
-    X_train, X_val, y_train, y_val = train_test_split(
-        X,
-        y,
-        test_size=0.2,
-        random_state=42,
-        stratify=y if len(np.unique(y)) > 1 else None,
-    )
+    # Need at least 2 samples to split; otherwise train on all
+    if len(X) < 5:
+        X_train, y_train = X, y
+        X_val, y_val = X, y
+    else:
+        X_train, X_val, y_train, y_val = train_test_split(
+            X,
+            y,
+            test_size=0.2,
+            random_state=42,
+            stratify=y if len(np.unique(y)) > 1 else None,
+        )
+
+    # Free the full array if split made copies
+    del arrays, labels
+    gc.collect()
 
     pretrained = Path(output_path) if use_existing_as_pretrained else None
     if pretrained and pretrained.exists():
@@ -305,7 +315,7 @@ def retrain_from_directories(
         y_train,
         validation_data=(X_val, y_val),
         epochs=epochs,
-        batch_size=batch_size,
+        batch_size=max(1, min(batch_size, len(X_train))),
         callbacks=get_default_callbacks(patience=2),
         verbose=1,
     )
@@ -316,6 +326,19 @@ def retrain_from_directories(
     metrics["n_val"] = int(len(X_val))
     metrics["trained_at"] = datetime.now(timezone.utc).isoformat()
     metrics["retrain"] = True
+    metrics["max_per_class"] = max_per_class
 
-    save_model(model, output_path, metrics=metrics)
+    # Prefer writable cloud path if repo models/ is locked
+    out = Path(output_path)
+    try:
+        save_model(model, out, metrics=metrics)
+    except Exception:
+        fallback = Path("/tmp") / out.name
+        save_model(model, fallback, metrics=metrics)
+        metrics["model_path_fallback"] = str(fallback)
+
+    # Release graph memory
+    del model, X, y, X_train, y_train, X_val, y_val, history
+    keras.backend.clear_session()
+    gc.collect()
     return metrics
