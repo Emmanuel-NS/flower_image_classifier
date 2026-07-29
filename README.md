@@ -8,13 +8,13 @@ End-to-end **image classification** MLOps project: offline training, FastAPI ser
 
 ## Video Demo
 
-**YouTube link:** _[Add your demo URL here — camera on, show prediction + retraining]_
+**YouTube link:** https://youtu.be/KfMm9Qj6VlY
 
 ## Live URLs
 
 | Service | URL |
 |--------|-----|
-| Streamlit UI (public) | https://heart-zero-armor-pound.trycloudflare.com |
+| Streamlit UI (public) | https://flowerimageclassifier-hehmnmwpv6amrmkk8r93jb.streamlit.app/ |
 | Streamlit UI (local) | http://localhost:8501 |
 | FastAPI / Docs | http://localhost:8000/docs |
 | Health | http://localhost:8000/health |
